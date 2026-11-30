@@ -225,6 +225,17 @@ Replay and capture are rate limited per client IP (capture also per endpoint slu
 | `HOOKPIT_RATE_WINDOW_MS` | `60000` | Window length in milliseconds. |
 | `HOOKPIT_TRUST_PROXY` | unset | Behind a reverse proxy, set to the number of proxy hops (for example `1`) or `true` so the client IP is read from `X-Forwarded-For`. Without it every client behind the proxy shares the proxy's IP. |
 
+## Storage limits
+
+Each request body is capped at 1 MB (larger ones get `413`, and the cap applies after gzip decompression). Each endpoint also keeps a limited history: when it goes over either limit, the **oldest** captures are deleted. New requests are never refused for this reason, and the newest capture is always kept.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HOOKPIT_MAX_REQUESTS_PER_ENDPOINT` | `1000` | Captures kept per endpoint. `0` turns the limit off. |
+| `HOOKPIT_MAX_BYTES_PER_ENDPOINT` | `52428800` (50 MB) | Stored bytes (body, headers and query) kept per endpoint. `0` turns the limit off. |
+
+These limits are per endpoint. Creating endpoints is still unlimited ([#24](../../issues/24)), so total disk use is not bounded yet.
+
 Known limitations: there is no authentication yet (anyone who knows an endpoint slug and request id can replay it), and bodies are stored as UTF-8 text so binary payloads may not replay byte-for-byte. See the roadmap.
 
 ## Roadmap

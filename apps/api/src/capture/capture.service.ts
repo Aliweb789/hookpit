@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Observable, Subject, filter } from 'rxjs';
 import { DbService } from '../db/db.service';
+import { envInt } from '../rate-limit';
+
+// Storage limits per endpoint. Old captures are deleted to make room, so new
+// deliveries are never refused. Set a limit to 0 to switch it off.
+export const DEFAULT_MAX_REQUESTS = 1000;
+export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 export interface CapturedRequest {
   id: string;
@@ -44,26 +50,56 @@ export class CaptureService {
       receivedAt: new Date().toISOString(),
     };
     // "?" placeholders keep user data out of the SQL text (prevents SQL injection).
-    this.dbs.db
-      .prepare(
+    // Insert and prune together, so the endpoint never holds more than its limits.
+    this.dbs.db.transaction(() => {
+      this.dbs.db
+        .prepare(
         `INSERT INTO requests
-         (id, slug, method, path, query, headers, body, body_size, ip, received_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        captured.id,
-        captured.slug,
-        captured.method,
-        captured.path,
-        JSON.stringify(captured.query),
-        JSON.stringify(captured.headers),
-        captured.body,
-        captured.bodySize,
-        captured.ip,
-        captured.receivedAt,
-      );
+           (id, slug, method, path, query, headers, body, body_size, ip, received_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          captured.id,
+          captured.slug,
+          captured.method,
+          captured.path,
+          JSON.stringify(captured.query),
+          JSON.stringify(captured.headers),
+          captured.body,
+          captured.bodySize,
+          captured.ip,
+          captured.receivedAt,
+        );
+      this.prune(captured.slug);
+    })();
     this.live.next(captured); // wake up every listener
     return captured;
+  }
+
+  // Delete the oldest captures of one endpoint until it is within both limits.
+  // The newest capture is always kept.
+  private prune(slug: string) {
+    const maxRequests = envInt('HOOKPIT_MAX_REQUESTS_PER_ENDPOINT', DEFAULT_MAX_REQUESTS);
+    const maxBytes = envInt('HOOKPIT_MAX_BYTES_PER_ENDPOINT', DEFAULT_MAX_BYTES);
+    if (maxRequests === 0 && maxBytes === 0) return;
+
+    const rows = this.dbs.db
+      .prepare(
+        `SELECT id, body_size + length(headers) + length(query) AS size
+         FROM requests WHERE slug = ? ORDER BY received_at DESC, rowid DESC`,
+      )
+      .all(slug) as { id: string; size: number }[];
+
+    let keep = 0;
+    let bytes = 0;
+    for (const row of rows) {
+      bytes += row.size;
+      if (keep > 0 && ((maxRequests > 0 && keep >= maxRequests) || (maxBytes > 0 && bytes > maxBytes))) break;
+      keep++;
+    }
+    if (keep === rows.length) return;
+    const del = this.dbs.db.prepare('DELETE FROM requests WHERE id = ?');
+    for (const row of rows.slice(keep)) del.run(row.id);
   }
 
   list(slug: string, limit = 100): CapturedRequest[] {
