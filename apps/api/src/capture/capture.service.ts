@@ -105,7 +105,8 @@ export class CaptureService {
   list(slug: string, limit = 100): CapturedRequest[] {
     const rows = this.dbs.db
       .prepare(
-        'SELECT * FROM requests WHERE slug = ? ORDER BY received_at DESC LIMIT ?',
+        // rowid breaks ties between requests received in the same millisecond, so the order is stable
+        'SELECT * FROM requests WHERE slug = ? ORDER BY received_at DESC, rowid DESC LIMIT ?',
       )
       .all(slug, limit) as any[];
     return rows.map((r) => this.toCaptured(r));

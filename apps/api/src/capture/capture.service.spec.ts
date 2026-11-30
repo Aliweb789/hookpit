@@ -103,4 +103,15 @@ describe('CaptureService', () => {
     sub.unsubscribe();
     expect(received).toEqual(['/for-a']);
   });
+
+  it('lists requests received in the same millisecond newest first (stable order)', () => {
+    jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') }); // every request gets the same timestamp
+    try {
+      const { slug } = service.createEndpoint();
+      for (let i = 1; i <= 5; i++) service.record(sample(slug, { body: `r${i}` }));
+      expect(service.list(slug).map((r) => r.body)).toEqual(['r5', 'r4', 'r3', 'r2', 'r1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
