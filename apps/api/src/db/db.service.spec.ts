@@ -42,4 +42,27 @@ describe('DbService', () => {
       else process.env.HOOKPIT_DB = previous;
     }
   });
+
+  it('adds the evicted counter to an endpoints table created before it existed, starting at 0', () => {
+    const file = join(dir, 'old2.sqlite');
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE endpoints (slug TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      INSERT INTO endpoints VALUES ('s1', '2026-01-01T00:00:00.000Z');
+    `);
+    old.close();
+
+    const previous = process.env.HOOKPIT_DB;
+    process.env.HOOKPIT_DB = file;
+    try {
+      for (let i = 0; i < 2; i++) {
+        const dbs = new DbService();
+        expect(dbs.db.prepare('SELECT slug, evicted FROM endpoints').get()).toEqual({ slug: 's1', evicted: 0 });
+        dbs.onModuleDestroy();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.HOOKPIT_DB;
+      else process.env.HOOKPIT_DB = previous;
+    }
+  });
 });

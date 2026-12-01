@@ -94,6 +94,7 @@ export default function EndpointPage() {
   const [status, setStatus] = useState<Status>('loading');
   const [copied, setCopied] = useState<string | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // ids that just arrived (for a highlight)
+  const [evicted, setEvicted] = useState(0); // captures deleted to stay within the storage limits
   const [now, setNow] = useState(() => Date.now()); // re-render so "12s ago" stays current
 
   const captureUrl = `${API_URL}/h/${slug}`;
@@ -103,6 +104,15 @@ export default function EndpointPage() {
     const timer = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(timer);
   }, []);
+
+  async function loadEvicted() {
+    try {
+      const res = await fetch(`${API_URL}/api/endpoints/${slug}`);
+      if (res.ok) setEvicted((await res.json()).evicted ?? 0);
+    } catch {
+      /* the live status pill already shows when the API is unreachable */
+    }
+  }
 
   // Re-read the list, e.g. after a signing secret is added or removed, so the badges update.
   async function refresh() {
@@ -128,6 +138,7 @@ export default function EndpointPage() {
         const initial: CapturedRequest[] = await res.json();
         if (cancelled) return;
         setRequests(initial);
+        loadEvicted();
 
         // 2) open the live stream for everything that arrives from now on
         source = new EventSource(`${API_URL}/api/endpoints/${slug}/stream`);
@@ -135,6 +146,7 @@ export default function EndpointPage() {
         source.onerror = () => setStatus('offline'); // the browser retries by itself
         source.onmessage = (event) => {
           const incoming: CapturedRequest = JSON.parse(event.data);
+          loadEvicted(); // the new request may have pushed older ones out
           // newest first; skip duplicates (the same request could be in both 1 and 2)
           setRequests((prev) => (prev.some((r) => r.id === incoming.id) ? prev : [incoming, ...prev]));
           setFresh((prev) => new Set(prev).add(incoming.id));
@@ -203,6 +215,14 @@ export default function EndpointPage() {
             {copied === 'url' ? 'Copied' : 'Copy URL'}
           </button>
         </div>
+
+        {evicted > 0 && (
+          <p className="evicted" role="status">
+            {evicted.toLocaleString()} older {evicted === 1 ? 'request was' : 'requests were'} deleted to stay within this
+            server&apos;s storage limits. Raise them with <code>HOOKPIT_MAX_REQUESTS_PER_ENDPOINT</code> and{' '}
+            <code>HOOKPIT_MAX_BYTES_PER_ENDPOINT</code>.
+          </p>
+        )}
 
         <div className="curl">
           <pre>{curlExample}</pre>

@@ -26,3 +26,10 @@ export interface SignatureResult {
   status: 'valid' | 'invalid' | 'missing';
   reason?: string;
 }
+
+export interface EndpointInfo {
+  slug: string;
+  createdAt: string;
+  /** Captures deleted from this endpoint to stay within the storage limits. */
+  evicted: number;
+}

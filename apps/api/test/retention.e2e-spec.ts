@@ -83,4 +83,55 @@ describe('Storage limits per endpoint (end to end)', () => {
       .send(gzipSync(Buffer.alloc(20 * 1024 * 1024))).expect(413);
     expect(await bodies()).toEqual([]);
   });
+
+  describe('eviction counter', () => {
+    const info = async (s = slug) => (await http().get(`/api/endpoints/${s}`).expect(200)).body;
+
+    it('starts at 0 and returns the endpoint facts', async () => {
+      expect(await info()).toEqual({ slug, createdAt: expect.any(String), evicted: 0 });
+    });
+
+    it('counts requests deleted by the request-count limit', async () => {
+      process.env.HOOKPIT_MAX_REQUESTS_PER_ENDPOINT = '3';
+      for (let i = 1; i <= 7; i++) await send(`r${i}`).expect(200);
+      expect((await info()).evicted).toBe(4); // 7 sent, 3 kept
+    });
+
+    it('counts requests deleted by the byte limit', async () => {
+      process.env.HOOKPIT_MAX_BYTES_PER_ENDPOINT = '4000';
+      for (let i = 0; i < 10; i++) await send('x'.repeat(1000) + i).expect(200);
+      const kept = (await bodies()).length;
+      expect((await info()).evicted).toBe(10 - kept);
+      expect(kept).toBeLessThan(10);
+    });
+
+    it('counts every request a single capture pushes out (for example after lowering a limit)', async () => {
+      for (let i = 1; i <= 6; i++) await send(`r${i}`).expect(200);
+      process.env.HOOKPIT_MAX_REQUESTS_PER_ENDPOINT = '2';
+      await send('r7').expect(200); // one new request, five deletions
+      expect((await info()).evicted).toBe(5);
+      expect(await bodies()).toEqual(['r7', 'r6']);
+    });
+
+    it('does not count anything when nothing is deleted, or when limits are off', async () => {
+      await send('a').expect(200);
+      process.env.HOOKPIT_MAX_REQUESTS_PER_ENDPOINT = '0';
+      process.env.HOOKPIT_MAX_BYTES_PER_ENDPOINT = '0';
+      for (let i = 0; i < 5; i++) await send('b');
+      expect((await info()).evicted).toBe(0);
+    });
+
+    it('counts per endpoint, not across endpoints', async () => {
+      process.env.HOOKPIT_MAX_REQUESTS_PER_ENDPOINT = '2';
+      const other = (await http().post('/api/endpoints')).body.slug;
+      for (let i = 1; i <= 5; i++) await send(`r${i}`);
+      await send('o1', other);
+      expect((await info()).evicted).toBe(3);
+      expect((await info(other)).evicted).toBe(0);
+    });
+
+    it('answers 404 for an unknown endpoint', async () => {
+      await http().get('/api/endpoints/nope').expect(404);
+    });
+  });
 });

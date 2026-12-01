@@ -16,7 +16,8 @@ export class DbService implements OnModuleDestroy {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS endpoints (
         slug       TEXT PRIMARY KEY,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        evicted    INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS requests (
         id          TEXT PRIMARY KEY,
@@ -64,6 +65,11 @@ export class DbService implements OnModuleDestroy {
     const columns = this.db.prepare('PRAGMA table_info(mock_rules)').all() as { name: string }[];
     if (!columns.some((c) => c.name === 'body_encoding')) {
       this.db.exec("ALTER TABLE mock_rules ADD COLUMN body_encoding TEXT NOT NULL DEFAULT 'text'");
+    }
+    // How many captures were deleted from this endpoint to stay within the storage limits.
+    const endpointColumns = this.db.prepare('PRAGMA table_info(endpoints)').all() as { name: string }[];
+    if (!endpointColumns.some((c) => c.name === 'evicted')) {
+      this.db.exec('ALTER TABLE endpoints ADD COLUMN evicted INTEGER NOT NULL DEFAULT 0');
     }
   }
 
