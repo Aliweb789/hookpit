@@ -222,7 +222,7 @@ Replay, capture and endpoint creation are rate limited per client IP (capture al
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOOKPIT_REPLAY_RATE_LIMIT` | `30` | Replays per client IP per window. `0` turns the limit off. |
-| `HOOKPIT_CAPTURE_RATE_LIMIT` | `600` | Captured requests per endpoint slug and client IP per window. `0` turns the limit off. |
+| `HOOKPIT_CAPTURE_RATE_LIMIT` | `600` | Captured requests per endpoint slug and client IP per window. Requests to unknown slugs are answered 404 and not counted. `0` turns the limit off. |
 | `HOOKPIT_CREATE_RATE_LIMIT` | `60` | Endpoints created (`POST /api/endpoints`) per client IP per window. `0` turns the limit off. |
 | `HOOKPIT_RATE_WINDOW_MS` | `60000` | Window length in milliseconds. |
 | `HOOKPIT_TRUST_PROXY` | unset | Behind a reverse proxy, set to the number of proxy hops (for example `1`) or `true` so the client IP is read from `X-Forwarded-For`. Without it every client behind the proxy shares the proxy's IP. |

@@ -7,6 +7,12 @@ export interface RateLimitOptions {
   max: number;
   /** What counts as "one client". */
   key: (req: Request) => string;
+  /**
+   * Return true to let a request through without counting it or storing anything for it.
+   * Used for traffic that costs nothing to refuse (for example an unknown capture slug), so
+   * that random keys cannot make the limiter's memory grow.
+   */
+  skip?: (req: Request) => boolean;
 }
 
 /**
@@ -14,12 +20,12 @@ export interface RateLimitOptions {
  * Over the limit it answers 429 with a Retry-After header (seconds).
  * State lives in this process only: with several instances each one counts on its own.
  */
-export function rateLimit({ windowMs, max, key }: RateLimitOptions) {
+export function rateLimit({ windowMs, max, key, skip }: RateLimitOptions) {
   const hits = new Map<string, number[]>();
   let lastSweep = Date.now();
 
   return function limiter(req: Request, res: Response, next: NextFunction) {
-    if (max <= 0) return next();
+    if (max <= 0 || skip?.(req)) return next();
 
     const now = Date.now();
     const cutoff = now - windowMs;

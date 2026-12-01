@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { CaptureService } from './capture/capture.service';
 import { envInt, rateLimit } from './rate-limit';
 
 // Shared by main.ts (production) and the e2e tests, so tests exercise the
@@ -21,12 +22,15 @@ export function configureApp(app: NestExpressApplication) {
   const replayMax = envInt('HOOKPIT_REPLAY_RATE_LIMIT', 30);
   const captureMax = envInt('HOOKPIT_CAPTURE_RATE_LIMIT', 600);
   const createMax = envInt('HOOKPIT_CREATE_RATE_LIMIT', 60);
+  const capture = app.get(CaptureService);
   const createLimiter = rateLimit({ windowMs, max: createMax, key: (req) => `create:${req.ip ?? ''}` });
   const replayLimiter = rateLimit({ windowMs, max: replayMax, key: (req) => `replay:${req.ip ?? ''}` });
   const captureLimiter = rateLimit({
     windowMs,
     max: captureMax,
     key: (req) => `capture:${req.params.slug ?? ''}:${req.ip ?? ''}`,
+    // An unknown slug is answered 404 anyway. Not counting it keeps random slugs out of the limiter's memory.
+    skip: (req) => !capture.endpointExists(String(req.params.slug ?? '')),
   });
   // Only creating an endpoint (POST /api/endpoints exactly). Reading and configuring one are not limited.
   app.use('/api/endpoints', (req: Request, res: Response, next: NextFunction) =>
