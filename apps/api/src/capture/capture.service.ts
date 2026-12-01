@@ -39,6 +39,15 @@ export class CaptureService {
     return { slug, createdAt };
   }
 
+  // Basic facts about an endpoint. `evicted` is how many captures were deleted to stay
+  // within the storage limits, so a "missing" request has a visible explanation.
+  getEndpoint(slug: string): { slug: string; createdAt: string; evicted: number } | undefined {
+    const row = this.dbs.db
+      .prepare('SELECT slug, created_at, evicted FROM endpoints WHERE slug = ?')
+      .get(slug) as { slug: string; created_at: string; evicted: number } | undefined;
+    return row && { slug: row.slug, createdAt: row.created_at, evicted: row.evicted };
+  }
+
   endpointExists(slug: string): boolean {
     return !!this.dbs.db.prepare('SELECT 1 FROM endpoints WHERE slug = ?').get(slug);
   }
@@ -99,7 +108,9 @@ export class CaptureService {
     }
     if (keep === rows.length) return;
     const del = this.dbs.db.prepare('DELETE FROM requests WHERE id = ?');
-    for (const row of rows.slice(keep)) del.run(row.id);
+    const doomed = rows.slice(keep);
+    for (const row of doomed) del.run(row.id);
+    this.dbs.db.prepare('UPDATE endpoints SET evicted = evicted + ? WHERE slug = ?').run(doomed.length, slug);
   }
 
   list(slug: string, limit = 100): CapturedRequest[] {

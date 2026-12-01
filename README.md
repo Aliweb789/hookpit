@@ -104,6 +104,7 @@ Stripe / GitHub / curl ──HTTP──►  API (NestJS)  ──►  SQLite file
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/endpoints` | Create an endpoint, returns `{ slug, createdAt }` |
+| `GET` | `/api/endpoints/:slug` | Endpoint facts: `{ slug, createdAt, evicted }`. `evicted` counts captures deleted to stay within the storage limits |
 | `GET` | `/api/endpoints/:slug/requests` | List captured requests (newest first) |
 | `GET` | `/api/endpoints/:slug/stream` | Live stream of new requests (SSE) |
 | `POST` | `/api/endpoints/:slug/requests/:id/replay` | Resend a captured request. JSON body: `{ "url": "...", "method"?, "headers"?, "body"? }`. Returns the target's `status`, `headers`, `body`, `durationMs` |
@@ -233,6 +234,8 @@ Each request body is capped at 1 MB (larger ones get `413`, and the cap applies 
 |---|---|---|
 | `HOOKPIT_MAX_REQUESTS_PER_ENDPOINT` | `1000` | Captures kept per endpoint. `0` turns the limit off. |
 | `HOOKPIT_MAX_BYTES_PER_ENDPOINT` | `52428800` (50 MB) | Stored bytes (body, headers and query) kept per endpoint. `0` turns the limit off. |
+
+Deleted captures are counted. `GET /api/endpoints/:slug` returns `{ "slug", "createdAt", "evicted" }`, and the dashboard shows "N older requests were deleted to stay within this server's storage limits" when the number is above zero, so a missing request has a visible explanation. The counter only grows (it is not reset when you read it).
 
 These limits are per endpoint. Creating endpoints is still unlimited ([#24](../../issues/24)), so total disk use is not bounded yet.
 

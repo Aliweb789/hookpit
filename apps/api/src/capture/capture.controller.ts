@@ -31,6 +31,13 @@ export class CaptureController {
     return this.capture.createEndpoint();
   }
 
+  @Get('api/endpoints/:slug')
+  info(@Param('slug') slug: string) {
+    const endpoint = this.capture.getEndpoint(slug);
+    if (!endpoint) throw new NotFoundException();
+    return endpoint;
+  }
+
   @Get('api/endpoints/:slug/requests')
   list(@Param('slug') slug: string) {
     if (!this.capture.endpointExists(slug)) throw new NotFoundException();
