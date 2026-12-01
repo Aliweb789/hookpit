@@ -217,3 +217,35 @@ describe('rateLimit window', () => {
     }
   });
 });
+
+describe('Rate limiting: unknown capture slugs', () => {
+  afterEach(() => ['HOOKPIT_CAPTURE_RATE_LIMIT', 'HOOKPIT_RATE_WINDOW_MS'].forEach((k) => delete process.env[k]));
+
+  it('answers 404 for unknown slugs, however many are tried, and never counts them', async () => {
+    const app = await startApp({ HOOKPIT_CAPTURE_RATE_LIMIT: '2', HOOKPIT_RATE_WINDOW_MS: '60000' });
+    try {
+      for (let i = 0; i < 6; i++) await request(app.getHttpServer()).post('/h/nope').send('x').expect(404);
+      const real = (await request(app.getHttpServer()).post('/api/endpoints')).body.slug;
+      await request(app.getHttpServer()).post(`/h/${real}`).send('x').expect(200);
+      await request(app.getHttpServer()).post(`/h/${real}`).send('x').expect(200);
+      await request(app.getHttpServer()).post(`/h/${real}`).send('x').expect(429); // real endpoints still limited
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('rateLimit skip option', () => {
+  it('lets skipped requests through uncounted and counts the rest', () => {
+    const limiter = rateLimit({ windowMs: 60_000, max: 1, key: () => 'k', skip: (req: any) => req.skip });
+    const run = (skip: boolean) => {
+      const res: any = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
+      const next = jest.fn();
+      limiter({ skip } as any, res, next);
+      return { limited: res.status.mock.calls.length > 0, passed: next.mock.calls.length > 0 };
+    };
+    for (let i = 0; i < 5; i++) expect(run(true)).toEqual({ limited: false, passed: true });
+    expect(run(false).passed).toBe(true);
+    expect(run(false).limited).toBe(true);
+  });
+});
