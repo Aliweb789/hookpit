@@ -4,6 +4,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // Owns the one SQLite connection for the whole app.
+// Bytes one stored capture takes: body, headers and query. Used by the storage limits.
+export const REQUEST_SIZE_SQL = 'body_size + length(headers) + length(query)';
+
 @Injectable()
 export class DbService implements OnModuleDestroy {
   readonly db: Database.Database;
@@ -30,6 +33,12 @@ export class DbService implements OnModuleDestroy {
         body_size   INTEGER NOT NULL,
         ip          TEXT NOT NULL,
         received_at TEXT NOT NULL
+      );
+      -- One row: how many bytes all stored captures take, kept up to date on every insert and
+      -- delete so the global storage budget does not have to add up every row each time.
+      CREATE TABLE IF NOT EXISTS storage (
+        id          INTEGER PRIMARY KEY CHECK (id = 1),
+        total_bytes INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_requests_slug_time
         ON requests (slug, received_at DESC);
@@ -70,6 +79,13 @@ export class DbService implements OnModuleDestroy {
     const endpointColumns = this.db.prepare('PRAGMA table_info(endpoints)').all() as { name: string }[];
     if (!endpointColumns.some((c) => c.name === 'evicted')) {
       this.db.exec('ALTER TABLE endpoints ADD COLUMN evicted INTEGER NOT NULL DEFAULT 0');
+    }
+    // Start the running total from what is already stored (only when it does not exist yet).
+    if (!this.db.prepare('SELECT 1 FROM storage WHERE id = 1').get()) {
+      this.db
+        .prepare(`INSERT INTO storage (id, total_bytes)
+                  SELECT 1, COALESCE(SUM(${REQUEST_SIZE_SQL}), 0) FROM requests`)
+        .run();
     }
   }
 
