@@ -65,4 +65,37 @@ describe('DbService', () => {
       else process.env.HOOKPIT_DB = previous;
     }
   });
+
+  it('starts the storage total from the captures an older database already holds, once', () => {
+    const file = join(dir, 'old3.sqlite');
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE endpoints (slug TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      CREATE TABLE requests (
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL REFERENCES endpoints(slug), method TEXT NOT NULL, path TEXT NOT NULL,
+        query TEXT NOT NULL, headers TEXT NOT NULL, body TEXT NOT NULL, body_size INTEGER NOT NULL,
+        ip TEXT NOT NULL, received_at TEXT NOT NULL
+      );
+      INSERT INTO endpoints VALUES ('s1', '2026-01-01T00:00:00.000Z');
+      INSERT INTO requests VALUES ('a', 's1', 'POST', '/', '{}', '{"k":"v"}', 'hello', 5, '::1', '2026-01-01T00:00:00.000Z');
+      INSERT INTO requests VALUES ('b', 's1', 'POST', '/', '{}', '{}', 'world!!', 7, '::1', '2026-01-01T00:00:01.000Z');
+    `);
+    old.close();
+    const expected = 5 + 9 + 2 + (7 + 2 + 2); // body_size + headers + query, for both rows
+
+    const previous = process.env.HOOKPIT_DB;
+    process.env.HOOKPIT_DB = file;
+    try {
+      const first = new DbService();
+      expect(first.db.prepare('SELECT total_bytes AS t FROM storage WHERE id = 1').get()).toEqual({ t: expected });
+      first.db.prepare('UPDATE storage SET total_bytes = 999 WHERE id = 1').run();
+      first.onModuleDestroy();
+      const second = new DbService(); // opening again must keep the tracked value, not recount
+      expect(second.db.prepare('SELECT total_bytes AS t FROM storage WHERE id = 1').get()).toEqual({ t: 999 });
+      second.onModuleDestroy();
+    } finally {
+      if (previous === undefined) delete process.env.HOOKPIT_DB;
+      else process.env.HOOKPIT_DB = previous;
+    }
+  });
 });

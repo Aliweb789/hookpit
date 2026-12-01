@@ -237,7 +237,13 @@ Each request body is capped at 1 MB (larger ones get `413`, and the cap applies 
 
 Deleted captures are counted. `GET /api/endpoints/:slug` returns `{ "slug", "createdAt", "evicted" }`, and the dashboard shows "N older requests were deleted to stay within this server's storage limits" when the number is above zero, so a missing request has a visible explanation. The counter only grows (it is not reset when you read it).
 
-These limits are per endpoint. Creating endpoints is still unlimited ([#24](../../issues/24)), so total disk use is not bounded yet.
+Per-endpoint limits alone do not bound the server, because anyone can create endpoints. So there is also a budget for everything together:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HOOKPIT_MAX_TOTAL_BYTES` | `2147483648` (2 GiB) | Stored bytes across all endpoints. When it is exceeded, the **oldest captures anywhere** (in the order they arrived) are deleted, down to 95% of the budget so this does not run on every request. The newest capture of each endpoint is always kept, so the total can stay above the budget if there are very many endpoints. `0` turns the budget off. |
+
+Deletions from the global budget are counted in each endpoint's `evicted` number too. The budget is per Hookpit instance (there are no accounts yet). Endpoint creation itself is still not rate limited ([#24](../../issues/24)), so the number of endpoints, and the small per-endpoint minimum above, are not bounded.
 
 Known limitations: there is no authentication yet (anyone who knows an endpoint slug and request id can replay it), and bodies are stored as UTF-8 text so binary payloads may not replay byte-for-byte. See the roadmap.
 

@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Observable, Subject, filter } from 'rxjs';
-import { DbService } from '../db/db.service';
+import { DbService, REQUEST_SIZE_SQL } from '../db/db.service';
 import { envInt } from '../rate-limit';
 
 // Storage limits per endpoint. Old captures are deleted to make room, so new
 // deliveries are never refused. Set a limit to 0 to switch it off.
 export const DEFAULT_MAX_REQUESTS = 1000;
 export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+// When the global budget is exceeded, delete down to this share of it, so the work is done
+// once in a while instead of on every single request.
+const GLOBAL_TARGET = 0.95;
 
 export interface CapturedRequest {
   id: string;
@@ -79,7 +83,14 @@ export class CaptureService {
           captured.ip,
           captured.receivedAt,
         );
+      const size = (
+        this.dbs.db.prepare(`SELECT ${REQUEST_SIZE_SQL} AS size FROM requests WHERE id = ?`).get(captured.id) as {
+          size: number;
+        }
+      ).size;
+      this.dbs.db.prepare('UPDATE storage SET total_bytes = total_bytes + ? WHERE id = 1').run(size);
       this.prune(captured.slug);
+      this.pruneGlobal();
     })();
     this.live.next(captured); // wake up every listener
     return captured;
@@ -94,7 +105,7 @@ export class CaptureService {
 
     const rows = this.dbs.db
       .prepare(
-        `SELECT id, body_size + length(headers) + length(query) AS size
+        `SELECT id, ${REQUEST_SIZE_SQL} AS size
          FROM requests WHERE slug = ? ORDER BY received_at DESC, rowid DESC`,
       )
       .all(slug) as { id: string; size: number }[];
@@ -111,6 +122,44 @@ export class CaptureService {
     const doomed = rows.slice(keep);
     for (const row of doomed) del.run(row.id);
     this.dbs.db.prepare('UPDATE endpoints SET evicted = evicted + ? WHERE slug = ?').run(doomed.length, slug);
+    this.dbs.db
+      .prepare('UPDATE storage SET total_bytes = total_bytes - ? WHERE id = 1')
+      .run(doomed.reduce((sum, row) => sum + row.size, 0));
+  }
+
+  // The per-endpoint limits do not bound the whole server: endpoints are unlimited, so
+  // 20,000 endpoints at 50 MB is still a terabyte. This is a budget for everything together.
+  // When it is exceeded, delete the oldest captures anywhere (in the order they arrived),
+  // except the newest capture of every endpoint, and count each deletion on its endpoint.
+  private pruneGlobal() {
+    const budget = envInt('HOOKPIT_MAX_TOTAL_BYTES', DEFAULT_MAX_TOTAL_BYTES);
+    if (budget === 0) return;
+    const db = this.dbs.db;
+    let total = (db.prepare('SELECT total_bytes FROM storage WHERE id = 1').get() as { total_bytes: number }).total_bytes;
+    if (total <= budget) return;
+
+    const target = Math.floor(budget * GLOBAL_TARGET);
+    const candidates = db
+      .prepare(
+        `SELECT id, slug, ${REQUEST_SIZE_SQL} AS size FROM requests
+         WHERE rowid NOT IN (SELECT MAX(rowid) FROM requests GROUP BY slug)
+         ORDER BY rowid ASC`,
+      )
+      .iterate() as Iterable<{ id: string; slug: string; size: number }>;
+
+    const del = db.prepare('DELETE FROM requests WHERE id = ?');
+    const perSlug = new Map<string, number>();
+    const doomed: string[] = [];
+    for (const row of candidates) {
+      if (total <= target) break;
+      doomed.push(row.id); // delete after the scan: SQLite is still reading these rows
+      perSlug.set(row.slug, (perSlug.get(row.slug) ?? 0) + 1);
+      total -= row.size;
+    }
+    for (const id of doomed) del.run(id);
+    const bump = db.prepare('UPDATE endpoints SET evicted = evicted + ? WHERE slug = ?');
+    for (const [slug, n] of perSlug) bump.run(n, slug);
+    db.prepare('UPDATE storage SET total_bytes = ? WHERE id = 1').run(total);
   }
 
   list(slug: string, limit = 100): CapturedRequest[] {
