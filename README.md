@@ -248,6 +248,27 @@ Deletions from the global budget are counted in each endpoint's `evicted` number
 
 Known limitations: there is no authentication yet (anyone who knows an endpoint slug and request id can replay it), and bodies are stored as UTF-8 text so binary payloads may not replay byte-for-byte. See the roadmap.
 
+## Separate capture host
+
+Mock responses are content you wrote, served from the same origin as the dashboard's API. Forced `Content-Security-Policy: sandbox`, `nosniff` and a blocked `Set-Cookie` already make that safe; a separate host name adds a second layer, so a missed header still cannot reach the dashboard's origin (or its cookies, once there are sessions).
+
+Set `HOOKPIT_CAPTURE_HOST` to a host name. Then `/h/*` is served **only** on that name, and everything else (`/api/*`) **only** on other names. A request on the wrong name gets a plain `404`. Ports and upper case in the `Host` header are ignored. Unset (the default), nothing changes.
+
+```text
+hooks.example.com  ->  reverse proxy  ->  Hookpit API (port 4000)   # capture URLs
+app.example.com    ->  reverse proxy  ->  Hookpit API (port 4000)   # the dashboard's API
+app.example.com    ->  reverse proxy  ->  dashboard (port 3000)
+```
+
+```bash
+HOOKPIT_CAPTURE_HOST=hooks.example.com \
+HOOKPIT_PUBLIC_API_URL=https://app.example.com \
+HOOKPIT_PUBLIC_CAPTURE_URL=https://hooks.example.com \
+docker compose up --build
+```
+
+The proxy must pass the original `Host` header through (nginx: `proxy_set_header Host $host;`). The dashboard shows capture URLs and the curl example with the capture host. Per-endpoint subdomains are not supported yet.
+
 ## Roadmap
 
 - [x] Replay a captured request to any URL, editing it first

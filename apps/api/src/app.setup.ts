@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { captureHostSplit } from './capture-host';
 import { CaptureService } from './capture/capture.service';
 import { envInt, rateLimit } from './rate-limit';
 
@@ -16,6 +17,9 @@ export function configureApp(app: NestExpressApplication) {
   // HOOKPIT_TRUST_PROXY (a hop count such as 1, or true) so req.ip is the real client.
   const trustProxy = process.env.HOOKPIT_TRUST_PROXY;
   if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true');
+
+  // Optional: serve /h/* only on HOOKPIT_CAPTURE_HOST and everything else only on other hosts.
+  app.use(captureHostSplit(process.env.HOOKPIT_CAPTURE_HOST));
 
   // Rate limits. Set a limit to 0 to switch it off. The defaults leave normal local use alone.
   const windowMs = envInt('HOOKPIT_RATE_WINDOW_MS', 60_000);

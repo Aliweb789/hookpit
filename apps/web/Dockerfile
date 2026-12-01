@@ -5,7 +5,8 @@ WORKDIR /app
 # NEXT_PUBLIC_* values are baked into the browser bundle at BUILD time.
 # This is the address the user's BROWSER uses to reach the API.
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NODE_ENV=production
+ARG NEXT_PUBLIC_CAPTURE_URL=
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_PUBLIC_CAPTURE_URL=$NEXT_PUBLIC_CAPTURE_URL NODE_ENV=production
 
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
