@@ -217,12 +217,13 @@ HOOKPIT_ALLOW_PRIVATE_TARGETS=true docker compose up --build
 
 ## Rate limiting
 
-Replay and capture are rate limited per client IP (capture also per endpoint slug). This is basic protection against abuse of a public instance, not a complete one: creating endpoints is not limited yet, so a client can still spread requests over many endpoints ([#24](../../issues/24)). Over the limit the API answers `429 Too Many Requests` with a `Retry-After` header (seconds). Counters are kept in memory, so each instance counts on its own.
+Replay, capture and endpoint creation are rate limited per client IP (capture also per endpoint slug). This is basic protection against abuse of a public instance, not a complete one: the capture limit is still per endpoint, so a client can spread requests over many endpoints up to the creation limit, and unknown slugs still get a short-lived entry in memory ([#24](../../issues/24)). Over the limit the API answers `429 Too Many Requests` with a `Retry-After` header (seconds). Counters are kept in memory, so each instance counts on its own.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOOKPIT_REPLAY_RATE_LIMIT` | `30` | Replays per client IP per window. `0` turns the limit off. |
 | `HOOKPIT_CAPTURE_RATE_LIMIT` | `600` | Captured requests per endpoint slug and client IP per window. `0` turns the limit off. |
+| `HOOKPIT_CREATE_RATE_LIMIT` | `60` | Endpoints created (`POST /api/endpoints`) per client IP per window. `0` turns the limit off. |
 | `HOOKPIT_RATE_WINDOW_MS` | `60000` | Window length in milliseconds. |
 | `HOOKPIT_TRUST_PROXY` | unset | Behind a reverse proxy, set to the number of proxy hops (for example `1`) or `true` so the client IP is read from `X-Forwarded-For`. Without it every client behind the proxy shares the proxy's IP. |
 

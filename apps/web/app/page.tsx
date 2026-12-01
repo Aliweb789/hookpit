@@ -39,6 +39,12 @@ export default function Home() {
     setError('');
     try {
       const res = await fetch(`${API_URL}/api/endpoints`, { method: 'POST' });
+      if (res.status === 429) {
+        const wait = Number(res.headers.get('retry-after')) || 60;
+        setError(`Too many endpoints created from this address. Try again in ${wait} seconds.`);
+        setLoading(false);
+        return;
+      }
       if (!res.ok) throw new Error(`API answered ${res.status}`);
       const { slug } = await res.json();
       router.push(`/e/${slug}`); // go to the live page
