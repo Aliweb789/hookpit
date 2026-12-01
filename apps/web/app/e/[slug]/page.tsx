@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { API_URL, type CapturedRequest, type SignatureResult } from '../../../lib/api';
+import { API_URL, CAPTURE_URL, type CapturedRequest, type SignatureResult } from '../../../lib/api';
 import { formatBytes, timeAgo } from '../../../lib/time';
 import { CheckIcon, CopyIcon, InboxIcon, ShieldIcon, XIcon } from '../../icons';
 import { MocksPanel } from './mocks-panel';
@@ -97,7 +97,7 @@ export default function EndpointPage() {
   const [evicted, setEvicted] = useState(0); // captures deleted to stay within the storage limits
   const [now, setNow] = useState(() => Date.now()); // re-render so "12s ago" stays current
 
-  const captureUrl = `${API_URL}/h/${slug}`;
+  const captureUrl = `${CAPTURE_URL}/h/${slug}`;
   const curlExample = `curl -X POST ${captureUrl} -H "Content-Type: application/json" -d '{"hello":"world"}'`;
 
   useEffect(() => {

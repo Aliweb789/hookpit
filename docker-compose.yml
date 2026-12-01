@@ -13,6 +13,8 @@ services:
       # Replay is blocked from reaching private/loopback addresses by default (SSRF
       # protection). Set to "true" only on an instance you do not expose publicly.
       HOOKPIT_ALLOW_PRIVATE_TARGETS: ${HOOKPIT_ALLOW_PRIVATE_TARGETS:-false}
+      # Optional: serve capture URLs (/h/*) only on this host name, and the API only on others.
+      HOOKPIT_CAPTURE_HOST: ${HOOKPIT_CAPTURE_HOST:-}
     restart: unless-stopped
 
   web:
@@ -23,6 +25,8 @@ services:
         # Public address of the API as seen from the user's browser.
         # Change this if you host Hookpit on a real domain.
         NEXT_PUBLIC_API_URL: ${HOOKPIT_PUBLIC_API_URL:-http://localhost:4000}
+        # Only with HOOKPIT_CAPTURE_HOST: the public address of the capture host.
+        NEXT_PUBLIC_CAPTURE_URL: ${HOOKPIT_PUBLIC_CAPTURE_URL:-}
     ports:
       - "3000:3000"
     depends_on:

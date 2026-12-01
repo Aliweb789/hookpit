@@ -3,6 +3,11 @@
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
+// Where capture URLs (/h/<slug>) live. Defaults to the API address. Set NEXT_PUBLIC_CAPTURE_URL
+// when the API serves them from a separate host name (see HOOKPIT_CAPTURE_HOST on the API).
+export const CAPTURE_URL =
+  process.env.NEXT_PUBLIC_CAPTURE_URL || API_URL;
+
 // Same shape the API sends (see apps/api/src/capture/capture.service.ts).
 export interface CapturedRequest {
   id: string;
